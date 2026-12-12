@@ -29,6 +29,14 @@ function findAllKeysInJson(obj: object, key: string): any[] {
   return results;
 }
 
+function collectionItems(value: unknown): any[] {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value)
+    .filter(([key]) => /^(0|[1-9]\d*)$/.test(key))
+    .map(([, item]) => item);
+}
+
 function showRawImage(image: any) {
   if (!image) return;
   const rawImage = image.image_ori_raw?.url as string;
@@ -128,10 +136,10 @@ function extractTtsContentText(tts_content: string) {
 }
 
 function extractRichMediaVideos(message: any): ConvMessage[] {
-  return (message?.content_block || []).flatMap((block: any) => {
+  return collectionItems(message?.content_block).flatMap((block: any) => {
     if (Number(block?.block_type) !== 10084) return [];
 
-    return (block?.content?.rich_media_layout_block?.media || []).flatMap(
+    return collectionItems(block?.content?.rich_media_layout_block?.media).flatMap(
       (media: any) => {
         const video = media?.creation?.video;
         const vid = video?.vid;
@@ -159,6 +167,72 @@ function extractRichMediaVideos(message: any): ConvMessage[] {
         ];
       },
     );
+  });
+}
+
+function extractCloudComputerCreations(
+  data: any,
+  seenCreationIds: Set<string>,
+  showRaw: boolean,
+): ConvMessage[] {
+  return findAllKeysInJson(data, "patch_op").flatMap(collectionItems).flatMap(
+    (patch: any) => extractRichMediaImages(
+      { ...data, content_block: patch?.patch_value?.content_block },
+      seenCreationIds,
+      showRaw,
+    ),
+  );
+}
+
+function extractRichMediaImages(
+  data: any,
+  seenCreationIds: Set<string>,
+  showRaw: boolean,
+): ConvMessage[] {
+  const baseMessageId = String(data?.message_id || "cloud-computer");
+  return collectionItems(data?.content_block).flatMap((block: any) => {
+      if (Number(block?.block_type) !== 10084) return [];
+
+      const mediaItems = collectionItems(block?.content?.rich_media_layout_block?.media);
+
+      return mediaItems.flatMap((media: any, mediaIndex: number) => {
+        const creation = media?.creation;
+        const image = creation?.image;
+        const rawUrl = image?.image_ori_raw?.url;
+        if (!image || typeof rawUrl !== "string" || !rawUrl) return [];
+        if (showRaw) showRawImage(image);
+
+        const blockId = String(block.block_id || "cloud-block");
+        const resourceId = String(
+          creation.id || image.key || `${blockId}-${mediaIndex}`,
+        );
+        const messageId = `${baseMessageId}_${resourceId}`;
+        if (seenCreationIds.has(messageId)) return [];
+        seenCreationIds.add(messageId);
+
+        const createTime = Number(data?.create_time || 0) * 1000;
+        return [
+          {
+            source: "conversation",
+            index_in_conv: Number(data?.index_in_conv || 0),
+            bot_reply_message_id: String(
+              data?.bot_reply_message_id || block.block_id || creation.id || "",
+            ),
+            tts_content: extractTtsContentText(String(data?.tts_content || "云电脑生成")),
+            conversation_id: String(data?.conversation_id || ""),
+            message_id: messageId,
+            create_time: createTime || Date.now(),
+            creation: {
+              creation_type: "image",
+              image: {
+                key: String(image.key || creation.id || resourceId),
+                image_ori_raw: { url: rawUrl },
+                gen_params: image.gen_params?.prompt || "",
+              },
+            },
+          } as ConvMessage,
+        ];
+      });
   });
 }
 
@@ -217,6 +291,7 @@ export function useJson({
 }: UseJsonProps) {
   const prevMessageIds = useRef<Set<string>>(new Set());
   const prevAispaceNodeIds = useRef<Set<string>>(new Set());
+  const prevCloudCreationIds = useRef<Set<string>>(new Set());
   useEffect(() => {
     const _parse = JSON.parse;
     const _stringify = JSON.stringify;
@@ -238,10 +313,18 @@ export function useJson({
       if (
         !text.includes("creations") &&
         !text.includes("rich_media_layout_block") &&
+        !text.includes("patch_op") &&
         !isAispace
       ) return jsonData;
       let messageList = findAllKeysInJson(jsonData, "messages");
       const newConv: ConvMessage[] = [];
+      newConv.push(
+        ...extractCloudComputerCreations(
+          jsonData,
+          prevCloudCreationIds.current,
+          showRaw,
+        ),
+      );
       if (isAispace) {
         const newChildren = aispaceChildren.filter((child: any) => {
           const nodeId = String(child?.id || "");
@@ -263,8 +346,15 @@ export function useJson({
           newConv.push(...extracted);
         }
       } else {
-        messageList.map((messages) =>
-          messages.map((message: any) => {
+        messageList.forEach((messages) =>
+          collectionItems(messages).forEach((message: any) => {
+            if (!message || typeof message !== "object") return;
+            const richMediaImages = extractRichMediaImages(
+              message,
+              prevCloudCreationIds.current,
+              showRaw,
+            );
+            newConv.push(...richMediaImages);
             // 消息ID
             let creationList = findAllKeysInJson(message, "creations");
             const message_id = message.message_id;
@@ -290,7 +380,7 @@ export function useJson({
               }
               const richMediaVideos = extractRichMediaVideos(message);
               newConv.push(...richMediaVideos);
-              if (creationList.length === 0 && richMediaVideos.length === 0) {
+              if (creationList.length === 0 && richMediaVideos.length === 0 && richMediaImages.length === 0) {
                 newConv.push(baseInfo as ConvMessage);
               }
             } else {
