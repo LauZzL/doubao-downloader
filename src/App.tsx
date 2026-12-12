@@ -25,6 +25,8 @@ function settingValue<T>(settings: Setting[], key: SettingKey, fallback: T): T {
   return (settings.find((item) => item.key === key)?.value as T | undefined) ?? fallback;
 }
 
+const settingService = new SettingService();
+
 function App() {
   const [isOpenMainPanel, setIsOpenMainPanel] = useState(false);
   const [isOpenSetting, setIsOpenSetting] = useState(false);
@@ -37,9 +39,10 @@ function App() {
     mediaType: "all",
   });
   const deletedKeys = useDeletedMediaKeys();
-  const setting =
-    useLiveQuery(() => db.setting.toArray(), []) || ([] as Setting[]);
-  const showCaptureNotification = settingValue(setting, "show_capture_notification", true);
+  const savedSettings = useLiveQuery(() => db.setting.toArray(), []);
+  const setting = savedSettings ?? [];
+  const showCaptureNotification = savedSettings !== undefined &&
+    settingValue(setting, "show_capture_notification", true);
   const hideIndicator = settingValue(setting, "hide_indicator", false);
   const panelShortcut = settingValue(setting, "panel_shortcut", "Alt + D");
   const showCaptureNotificationRef = useRef(showCaptureNotification);
@@ -51,7 +54,6 @@ function App() {
     Notification.config({
       position: "bottomRight",
     });
-    const settingService = new SettingService();
     settingService.initDB().catch((err) => {
       console.error(`init db error: `, err);
       Notification.error({
@@ -96,14 +98,10 @@ function App() {
   const { download, progress, isDownloading } = useDownload();
 
   const updateSetting = useCallback((item: Setting) => {
-    db.setting
-      .update(item.id, {
-        key: item.key,
-        value: item.value,
-      })
-      .then((e) => {
-        !e && Toast.error("设置失败");
-      });
+    settingService.updateSetting(item).catch((error) => {
+      Toast.error("设置保存失败，请重试");
+      console.error("updateSetting error:", error);
+    });
   }, []);
 
   const handleUpdateVideoDurationSuccess = useCallback(() => {

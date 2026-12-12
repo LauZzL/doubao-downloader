@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { debounce } from "lodash";
 import { Setting } from "@/types";
 
@@ -8,20 +8,25 @@ export default function useSetting<T>(
   delay: number = 500,
 ) {
   const [localValue, setLocalValue] = useState<T>(setting?.value);
+  const latest = useRef({ setting, updateSetting });
+  latest.current = { setting, updateSetting };
+  const settingKey = setting?.key;
+  const settingValue = setting?.value;
 
   useEffect(() => {
-    if (setting) {
-      setLocalValue(setting.value as T);
+    if (settingKey) {
+      setLocalValue(settingValue as T);
     }
-  }, [setting]);
+  }, [settingKey, settingValue]);
 
-  const debouncedUpdate = useCallback(
-    debounce((value: T) => {
-      if (setting) {
-        updateSetting(setting, value);
+  const debouncedUpdate = useMemo(
+    () => debounce((value: T) => {
+      const { setting: currentSetting, updateSetting: save } = latest.current;
+      if (currentSetting) {
+        save(currentSetting, value);
       }
     }, delay),
-    [setting, updateSetting, delay],
+    [delay],
   );
 
   useEffect(() => {

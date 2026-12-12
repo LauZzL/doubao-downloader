@@ -87,16 +87,27 @@ export const SETTING_DEFAULTS: Setting[] = [
 
 export class SettingService {
   async initDB() {
-    for (const { key, value, label } of SETTING_DEFAULTS) {
-      const setting = await db.setting.where("key").equals(key).first();
-      if (!setting) {
-        await db.setting.add({
-          key,
-          value,
-          label
-        });
+    await db.transaction("rw", db.setting, async () => {
+      for (const { key, value, label } of SETTING_DEFAULTS) {
+        const setting = await db.setting.where("key").equals(key).first();
+        if (!setting) {
+          await db.setting.add({ key, value, label });
+        }
       }
-    }
+    });
+  }
+
+  async updateSetting(item: Setting) {
+    const { key, value } = item;
+    await db.transaction("rw", db.setting, async () => {
+      const existing = await db.setting.where("key").equals(key).first();
+      if (existing) {
+        await db.setting.update(existing.id!, { value });
+      } else {
+        const label = item.label ?? SETTING_DEFAULTS.find((setting) => setting.key === key)?.label;
+        await db.setting.add({ key, value, label });
+      }
+    });
   }
 
 
