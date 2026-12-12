@@ -18,10 +18,10 @@ interface SettingRowProps {
 
 function SettingRow({ label, description, control }: SettingRowProps) {
   return (
-    <div className="dd:flex dd:items-center dd:justify-between dd:gap-4 dd:border-b dd:border-slate-100 dd:py-3 dd:last:border-b-0">
+    <div className="dd:flex dd:items-center dd:justify-between dd:gap-4 dd:border-b dd:border-slate-100 dd:py-4 dd:last:border-b-0">
       <div className="dd:min-w-0 dd:flex-1">
-        <div className="dd:text-sm dd:font-medium dd:text-slate-800">{label}</div>
-        {description && <div className="dd:mt-1 dd:text-xs dd:text-slate-400">{description}</div>}
+        <div className="dd-setting-label dd:text-sm dd:font-medium">{label}</div>
+        {description && <div className="dd-setting-description dd:mt-2 dd:text-xs">{description}</div>}
       </div>
       <div className="dd:flex dd:max-w-[58%] dd:shrink-0 dd:items-center dd:justify-end">{control}</div>
     </div>

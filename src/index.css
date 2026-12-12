@@ -34,8 +34,19 @@
 }
 
 .dd-setting-content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     min-height: 100%;
     padding: 2px 4px;
+}
+
+.dd-setting-label {
+    color: var(--semi-color-text-0, #1f2937);
+}
+
+.dd-setting-description {
+    color: var(--semi-color-text-2, #64748b);
 }
 
 .dd-setting-template-input {
