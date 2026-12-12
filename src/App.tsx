@@ -305,19 +305,38 @@ function App() {
         return;
       }
       // 视频缩略图URL，用于面板展示"已下载"标识
-      const videoThumbnailUrls = videoResults
-        .filter((r): r is PromiseFulfilledResult<{ conv: ConvMessage & { creation: Creation }; videoUrl: string }> => r.status === "fulfilled")
-        .map((r) => r.value.conv.creation.image.image_ori_raw.url);
+      const videoThumbnailUrlsByKey = new Map(
+        videoResults
+          .filter(
+            (r): r is PromiseFulfilledResult<{
+              conv: ConvMessage & { creation: Creation };
+              videoUrl: string;
+            }> => r.status === "fulfilled",
+          )
+          .map((r) => [
+            r.value.conv.creation.image.key,
+            r.value.conv.creation.image.image_ori_raw.url,
+          ] as const),
+      );
 
       download(downloadImages, {
         concurrency: setting.find(
           (item) => item.key === "download_concurrency",
         )?.value || 5,
-        onSave() {
-          Toast.success("下载完成");
+        onSave(downloadedImages) {
+          if (downloadedImages.length === downloadImages.length) {
+            Toast.success("下载完成");
+          } else {
+            Toast.warning(
+              `下载完成，成功 ${downloadedImages.length}/${downloadImages.length} 个`,
+            );
+          }
           db.downloaded.bulkAdd([
-            ...downloadImages.map((item) => ({ url: item.url })),
-            ...videoThumbnailUrls.map((url) => ({ url })),
+            ...downloadedImages.map((item) => ({ url: item.url })),
+            ...downloadedImages
+              .map((item) => videoThumbnailUrlsByKey.get(item.key))
+              .filter((url): url is string => Boolean(url))
+              .map((url) => ({ url })),
           ]);
         },
         onError(url, error) {

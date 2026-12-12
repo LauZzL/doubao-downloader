@@ -9,7 +9,7 @@ interface DownloadOptions {
   concurrency?: number;
   onProgress?: (current: number, total: number) => void;
   onError?: (url: string, error: Error) => void;
-  onSave?: () => void;
+  onSave?: (downloadedImages: DownloadImage[]) => void;
 }
 
 export function useDownload() {
@@ -67,9 +67,10 @@ export function useDownload() {
       onProgress: (current: number, total: number) => void,
       onError: (url: string, error: Error) => void,
       signal?: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<DownloadImage[]> => {
       const total = downloadImageList.length;
       let completed = 0;
+      const downloadedImages: DownloadImage[] = [];
 
       const fileStream = streamSaver.createWriteStream(`${zipName}.zip`);
       const writer = fileStream.getWriter();
@@ -106,6 +107,7 @@ export function useDownload() {
                   directory: false,
                   stream: stream,
                 });
+                downloadedImages.push(downloadImage);
               } catch (error: any) {
                 if (error.name !== "AbortError") {
                   console.error(`下载图片 ${url} 失败:`, error);
@@ -148,6 +150,8 @@ export function useDownload() {
         await writer.abort();
         throw error;
       }
+
+      return downloadedImages;
     },
     [getFileNameFromUrl],
   );
@@ -193,7 +197,7 @@ export function useDownload() {
             const fileName = downloadImage.filename || getFileNameFromUrl(url);
             saveAs(blob, fileName);
             handleProgress(1, 1);
-            options.onSave?.();
+            options.onSave?.([downloadImage]);
           } catch (error: any) {
             if (error.name !== "AbortError") {
               onError(url, error as Error);
@@ -202,14 +206,16 @@ export function useDownload() {
           }
         } else {
           // 多张图片打包下载
-          await createZipStream(
+          const downloadedImages = await createZipStream(
             downloadImageList,
             "zipName",
             options.concurrency || 5,
             handleProgress,
             onError,
           );
-          options.onSave?.();
+          if (downloadedImages.length > 0) {
+            options.onSave?.(downloadedImages);
+          }
         }
       } catch (error: any) {
         if (error.name !== "AbortError") {
