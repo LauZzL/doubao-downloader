@@ -106,7 +106,7 @@ function ImageCard({ className, conv, downloadedUrls }: ImageCardProps) {
         <Button type="tertiary" onClick={showPrompt}>
           提示词
         </Button>
-        <Button onClick={() => handleDownload([conv])} type="tertiary">
+        <Button onClick={() => handleDownload([conv], { force: true })} type="tertiary">
           下载
         </Button>
         <Button onClick={() => handleDelete(conv)} type="danger" theme="borderless">

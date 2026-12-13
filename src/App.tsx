@@ -3,7 +3,7 @@ import { Indicator } from "./components/Indicator";
 import MainPanel from "./components/MainPanel/MainPanel";
 import { useJson } from "./hooks/use-json";
 import { ConvFilter, ConvMessage, Creation, Setting, SettingKey } from "./types";
-import { ConvContext } from "./context/ConvContext";
+import { ConvContext, type ConvDownloadOptions } from "./context/ConvContext";
 import { ConvFilterContext } from "./context/ConvFilterContext";
 import { useDownload } from "./hooks/use-download";
 import { Button, Notification, Toast, Typography } from "@douyinfe/semi-ui-19";
@@ -176,7 +176,7 @@ function App() {
   );
 
   const handleDownload = useCallback(
-    async (convMessages: ConvMessage[]) => {
+    async (convMessages: ConvMessage[], options: ConvDownloadOptions = {}) => {
       if (isDownloading) {
         Toast.warning("正在下载中，请勿重复下载");
         return;
@@ -186,7 +186,7 @@ function App() {
         return;
       }
       const downloadedArray =
-        setting.find((item) => item.key === 'skip_downloaded')?.value || false
+        !options.force && (setting.find((item) => item.key === 'skip_downloaded')?.value || false)
           ? await db.downloaded.toArray()
           : [];
       const downloadedUrl = new Set(downloadedArray.map((item) => item.url));

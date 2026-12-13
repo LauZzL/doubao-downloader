@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ConvMessage } from "@/types";
 import { ConvContext } from "@/context/ConvContext";
@@ -7,7 +7,7 @@ import ImageCard from "./ImageCard";
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@douyinfe/semi-icons", () => ({ IconPlayCircle: () => null }));
 vi.mock("@douyinfe/semi-ui-19", () => ({
-  Button: ({ children, type }: { children: React.ReactNode; type?: string }) => <button data-button-type={type}>{children}</button>,
+  Button: ({ children, type, onClick }: { children: React.ReactNode; type?: string; onClick?: () => void }) => <button data-button-type={type} onClick={onClick}>{children}</button>,
   Card: ({ children, className }: { children: React.ReactNode; className?: string }) => (
     <div data-testid="card" className={className}>{children}</div>
   ),
@@ -35,14 +35,15 @@ const conv: ConvMessage = {
   },
 };
 
-describe("ImageCard layout", () => {
-  it("keeps the card vertical and lets the action row wrap inside it", () => {
+describe("ImageCard", () => {
+  it("keeps the action row inside the card and allows an individual re-download", () => {
+    const handleDownload = vi.fn();
     render(
       <ConvContext.Provider value={{
         convMessage: [conv],
         selectKeys: [],
         handleSelect: vi.fn(),
-        handleDownload: vi.fn(),
+        handleDownload,
         handlePlay: vi.fn(),
         handleDelete: vi.fn(),
         handleDownloadAll: vi.fn(),
@@ -58,5 +59,8 @@ describe("ImageCard layout", () => {
     expect(screen.getByTestId("actions").className).toContain("dd:w-full");
     expect(screen.getByText("删除").closest("button")?.getAttribute("data-button-type")).toBe("danger");
     expect(screen.getByText("创建于 2026-09-20 14:40")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("下载"));
+    expect(handleDownload).toHaveBeenCalledWith([conv], { force: true });
   });
 });

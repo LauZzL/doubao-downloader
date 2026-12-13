@@ -11,6 +11,9 @@ const state = vi.hoisted(() => ({
   settings: undefined as Setting[] | undefined,
   capture: undefined as ((messages: ConvMessage[]) => void) | undefined,
   info: vi.fn(),
+  download: vi.fn(),
+  sourceUrl: vi.fn(),
+  warning: vi.fn(),
   useRealSettings: false,
 }));
 
@@ -24,10 +27,18 @@ vi.mock("dexie-react-hooks", async (importOriginal) => {
 vi.mock("./hooks/use-json", () => ({
   useJson: ({ callback }: { callback: typeof state.capture }) => { state.capture ??= callback; },
 }));
-vi.mock("./hooks/use-download", () => ({ useDownload: () => ({ download: vi.fn() }) }));
+vi.mock("./hooks/use-download", () => ({ useDownload: () => ({ download: state.download }) }));
 vi.mock("./hooks/use-deleted-media-keys", () => ({ useDeletedMediaKeys: () => new Set() }));
 vi.mock("./components/Indicator", () => ({ Indicator: () => null }));
-vi.mock("./components/MainPanel/MainPanel", () => ({ default: () => null }));
+vi.mock("./components/MainPanel/MainPanel", async () => {
+  const { useContext } = await import("react");
+  const { ConvContext } = await import("./context/ConvContext");
+  return { default: () => {
+    const { convMessage, handleDownload } = useContext(ConvContext);
+    const message = convMessage[0];
+    return message ? <button onClick={() => handleDownload([message], { force: true })}>单条重新下载</button> : null;
+  } };
+});
 vi.mock("./components/SettingModal", () => ({ default: () => {
   const { setting, updateSetting } = useContext(SettingContext);
   const preference = setting.find((item) => item.key === "show_capture_notification");
@@ -38,12 +49,12 @@ vi.mock("./components/SettingModal", () => ({ default: () => {
 } }));
 vi.mock("./components/ProgressModal", () => ({ default: () => null }));
 vi.mock("./api/video", () => ({ getVideoUrl: vi.fn() }));
-vi.mock("./utils/video-url", () => ({ getSourceDownloadUrl: vi.fn() }));
+vi.mock("./utils/video-url", () => ({ getSourceDownloadUrl: state.sourceUrl }));
 vi.mock("@douyinfe/semi-ui-19", () => ({
   Button: () => null,
   Typography: Object.assign(() => null, { Text: () => null }),
   Notification: { config: vi.fn(), error: vi.fn(), info: state.info },
-  Toast: { success: vi.fn(), error: vi.fn() },
+  Toast: { success: vi.fn(), error: vi.fn(), warning: state.warning },
 }));
 
 function capture(id: string) {
@@ -55,10 +66,46 @@ function capture(id: string) {
 
 beforeEach(async () => {
   await db.setting.clear();
+  await db.downloaded.clear();
   state.settings = undefined;
   state.capture = undefined;
   state.info.mockClear();
+  state.download.mockClear();
+  state.sourceUrl.mockReset();
+  state.warning.mockClear();
   state.useRealSettings = false;
+});
+
+describe("redownloading an individual media item", () => {
+  it("downloads it again even when its source URL is already recorded", async () => {
+    const url = "https://example.test/already-downloaded.png";
+    state.settings = [{ key: "skip_downloaded", value: true }];
+    state.sourceUrl.mockResolvedValue(url);
+    await db.downloaded.add({ url });
+
+    render(<App />);
+    act(() => state.capture?.([{
+      source: "conversation",
+      index_in_conv: 1,
+      bot_reply_message_id: "node",
+      tts_content: "image",
+      conversation_id: "conversation",
+      message_id: "message",
+      create_time: 1,
+      creation: {
+        creation_type: "image",
+        image: { image_ori_raw: { url }, key: "image", gen_params: "" },
+      },
+    }]));
+
+    fireEvent.click(screen.getByRole("button", { name: "单条重新下载" }));
+
+    await waitFor(() => expect(state.download).toHaveBeenCalledWith(
+      [expect.objectContaining({ url })],
+      expect.objectContaining({ onSave: expect.any(Function) }),
+    ));
+    expect(state.warning).not.toHaveBeenCalledWith("没有可下载的内容");
+  });
 });
 
 describe("capture notification preference", () => {
