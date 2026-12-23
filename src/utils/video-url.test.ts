@@ -1,10 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConvMessage } from "@/types";
 
 const mocks = vi.hoisted(() => ({ getVideoUrl: vi.fn(), getSourceUrlByNodeId: vi.fn() }));
 vi.mock("@/api/video", () => mocks);
 
 import { getSourceDownloadUrl } from "./video-url";
+
+beforeEach(() => vi.clearAllMocks());
 
 const video = (source?: ConvMessage["source"]): ConvMessage => ({
   source,
@@ -23,12 +25,12 @@ const video = (source?: ConvMessage["source"]): ConvMessage => ({
 });
 
 describe("video download URL lookup", () => {
-  it("uses the aispace node ID for aispace videos", async () => {
-    mocks.getSourceUrlByNodeId.mockResolvedValue("https://example.test/aispace.mp4");
+  it("uses the video parser for aispace videos with a vid", async () => {
+    mocks.getVideoUrl.mockResolvedValue("https://example.test/aispace.mp4");
 
     await expect(getSourceDownloadUrl(video("aispace"))).resolves.toBe("https://example.test/aispace.mp4");
-    expect(mocks.getSourceUrlByNodeId).toHaveBeenCalledWith("node-id");
-    expect(mocks.getVideoUrl).not.toHaveBeenCalled();
+    expect(mocks.getVideoUrl).toHaveBeenCalledWith("video-vid");
+    expect(mocks.getSourceUrlByNodeId).not.toHaveBeenCalled();
   });
 
   it("keeps using vid lookup for conversation videos", async () => {
@@ -45,5 +47,15 @@ describe("video download URL lookup", () => {
 
     await expect(getSourceDownloadUrl(image)).resolves.toBe("https://example.test/aispace.png");
     expect(mocks.getSourceUrlByNodeId).toHaveBeenCalledWith("node-id");
+  });
+
+  it("falls back to the aispace node lookup when a video has no vid", async () => {
+    mocks.getSourceUrlByNodeId.mockResolvedValue("https://example.test/aispace.mp4");
+    const conv = video("aispace");
+    conv.creation.vid = undefined;
+
+    await expect(getSourceDownloadUrl(conv)).resolves.toBe("https://example.test/aispace.mp4");
+    expect(mocks.getSourceUrlByNodeId).toHaveBeenCalledWith("node-id");
+    expect(mocks.getVideoUrl).not.toHaveBeenCalled();
   });
 });

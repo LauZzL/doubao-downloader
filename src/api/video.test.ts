@@ -21,15 +21,51 @@ describe("video download lookup", () => {
     });
   });
 
-  it("preserves the existing vid lookup", async () => {
+  it("uses get_play_info when the video model endpoint has no result", async () => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(response({ data: { children: [{ name: "我的创作", id: "folder" }] } }))
-      .mockResolvedValueOnce(response({ data: { children: [{ key: "video-key", id: "video-node" }] } }))
-      .mockResolvedValueOnce(response({ data: { download_infos: [{ main_url: "https://example.test/video.mp4" }] } }));
+      .mockResolvedValueOnce(response({ code: 0, data: { results: [] } }))
+      .mockResolvedValueOnce(response({
+        code: 0,
+        data: { original_media_info: { main_url: "https://example.test/video.mp4?lr=watermark&token=keep" } },
+      }));
     vi.stubGlobal("fetch", fetch);
-    expect(await getVideoUrl("video-key")).toBe("https://example.test/video.mp4");
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ requests: [{ node_id: "video-node" }] });
+    expect(await getVideoUrl("video-key")).toBe("https://example.test/video.mp4?token=keep");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0][0]).toBe("/alice/resource/get_video_model");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ params: [{ uri: "video-key" }] });
+    expect(fetch.mock.calls[1][0]).toContain("/samantha/media/get_play_info?");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ key: "video-key" });
+  });
+
+  it("decodes the video model fplay URL before trying get_play_info", async () => {
+    const fallbackApi = "https://fplay.example.test/video?key_seed=a2V5LXNlZWQ%3D&force_fids=old&logo_type=watermark";
+    const videoModel = JSON.stringify({ fallback_api: fallbackApi });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({
+        code: 0,
+        data: { results: [{ video_model_result: { video_model: videoModel } }] },
+      }))
+      .mockResolvedValueOnce(response({
+        video_info: { data: { key_seed: "a2V5LXNlZWQ=", video_list: { video_1: { main_url: btoa("1234abcdefghijklmnop") } } } },
+      }));
+    const decryptedUrl = "https://video.example.test/original.mp4";
+    const decryptedBytes = new TextEncoder().encode(decryptedUrl);
+    const digest = new Uint8Array(64).buffer;
+    vi.stubGlobal("crypto", {
+      subtle: {
+        digest: vi.fn().mockResolvedValue(digest),
+        importKey: vi.fn().mockResolvedValue({}),
+        decrypt: vi.fn().mockResolvedValue(decryptedBytes.buffer),
+      },
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(getVideoUrl("video-key")).resolves.toBe(decryptedUrl);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toContain("force_fids=b3JpZ2luYWw%3D");
+    expect(fetch.mock.calls[1][0]).toContain("codec_type=5");
+    expect(fetch.mock.calls[1][0]).not.toContain("logo_type");
+    expect(fetch.mock.calls[1][0]).not.toContain("/samantha/media/get_play_info");
   });
 
   it("rejects an empty ID before making a request", async () => {
