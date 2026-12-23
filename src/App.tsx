@@ -6,7 +6,7 @@ import { ConvFilter, ConvMessage, Creation, Setting, SettingKey } from "./types"
 import { ConvContext, type ConvDownloadOptions } from "./context/ConvContext";
 import { ConvFilterContext } from "./context/ConvFilterContext";
 import { useDownload } from "./hooks/use-download";
-import { Button, Notification, Toast, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Modal, Notification, Toast, Typography } from "@douyinfe/semi-ui-19";
 import ProgressModal from "./components/ProgressModal";
 import { db, SettingService } from "./db";
 import SettingModal from "./components/SettingModal";
@@ -347,6 +347,18 @@ function App() {
       void downloadPromise.catch((error: unknown) => {
         if (error instanceof Error && error.name !== "AbortError") {
           console.error("下载失败详情:", error);
+          if (convMessages.length === 1 && videoDownloads.length === 1) {
+            Modal.confirm({
+              title: "视频下载失败",
+              content: "该视频无法在当前窗口下载，请在新窗口打开下载。",
+              okText: "新窗口打开",
+              cancelText: "取消",
+              onOk: () => {
+                window.open(videoDownloads[0].url, "_blank", "noopener,noreferrer");
+              },
+            });
+            return;
+          }
           Toast.error("下载失败，详细信息请查看控制台");
         }
       });

@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useContext } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConvMessage, Setting } from "@/types";
 import App from "./App";
 import { db } from "./db";
@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   sourceUrl: vi.fn(),
   error: vi.fn(),
   warning: vi.fn(),
+  confirm: vi.fn(),
   useRealSettings: false,
 }));
 
@@ -56,6 +57,7 @@ vi.mock("@douyinfe/semi-ui-19", () => ({
   Typography: Object.assign(() => null, { Text: () => null }),
   Notification: { config: vi.fn(), error: vi.fn(), info: state.info },
   Toast: { success: vi.fn(), error: state.error, warning: state.warning },
+  Modal: { confirm: state.confirm },
 }));
 
 function capture(id: string) {
@@ -71,14 +73,90 @@ beforeEach(async () => {
   state.settings = undefined;
   state.capture = undefined;
   state.info.mockClear();
-  state.download.mockClear();
+  state.download.mockReset();
   state.sourceUrl.mockReset();
   state.error.mockClear();
   state.warning.mockClear();
+  state.confirm.mockClear();
   state.useRealSettings = false;
 });
 
+afterEach(() => vi.restoreAllMocks());
+
 describe("redownloading an individual media item", () => {
+  const videoMessage: ConvMessage = {
+    source: "conversation",
+    index_in_conv: 1,
+    bot_reply_message_id: "node",
+    tts_content: "video",
+    conversation_id: "conversation",
+    message_id: "video-message",
+    create_time: 1,
+    creation: {
+      creation_type: "video",
+      image: { image_ori_raw: { url: "https://example.test/cover.jpg" }, key: "video", gen_params: "" },
+    },
+  };
+
+  it.each([
+    new Error("下载失败: 403 Forbidden"),
+    new TypeError("Failed to fetch"),
+  ])("offers to open the resolved video URL after a download failure (%s)", async (error) => {
+    const url = "https://example.test/video.mp4?signature=download";
+    state.sourceUrl.mockResolvedValue(url);
+    state.download.mockRejectedValue(error);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+
+    render(<App />);
+    act(() => state.capture?.([videoMessage]));
+    fireEvent.click(screen.getByRole("button", { name: "单条重新下载" }));
+
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledExactlyOnceWith({
+      title: "视频下载失败",
+      content: "该视频无法在当前窗口下载，请在新窗口打开下载。",
+      okText: "新窗口打开",
+      cancelText: "取消",
+      onOk: expect.any(Function),
+    }));
+    expect(open).not.toHaveBeenCalled();
+    expect(state.error).not.toHaveBeenCalled();
+    expect(await db.downloaded.count()).toBe(0);
+
+    act(() => state.confirm.mock.calls[0][0].onOk());
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(url, "_blank", "noopener,noreferrer");
+    expect(await db.downloaded.count()).toBe(0);
+  });
+
+  it("does not offer a new window when the video URL cannot be resolved", async () => {
+    state.sourceUrl.mockRejectedValue(new Error("URL unavailable"));
+
+    render(<App />);
+    act(() => state.capture?.([videoMessage]));
+    fireEvent.click(screen.getByRole("button", { name: "单条重新下载" }));
+
+    await waitFor(() => expect(state.warning).toHaveBeenCalledWith("没有可下载的内容"));
+    expect(state.download).not.toHaveBeenCalled();
+    expect(state.confirm).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, new DOMException("Cancelled", "AbortError")])(
+    "does not offer a new window after success or cancellation (%s)",
+    async (error) => {
+      state.sourceUrl.mockResolvedValue("https://example.test/video.mp4");
+      if (error) state.download.mockRejectedValue(error);
+      else state.download.mockResolvedValue(undefined);
+
+      render(<App />);
+      act(() => state.capture?.([videoMessage]));
+      fireEvent.click(screen.getByRole("button", { name: "单条重新下载" }));
+
+      await waitFor(() => expect(state.download).toHaveBeenCalledOnce());
+      expect(state.confirm).not.toHaveBeenCalled();
+    },
+  );
+
   it("downloads it again even when its source URL is already recorded", async () => {
     const url = "https://example.test/already-downloaded.png";
     state.settings = [{ key: "skip_downloaded", value: true }];
@@ -138,6 +216,7 @@ describe("redownloading an individual media item", () => {
       expect(consoleError).toHaveBeenCalledWith("下载失败详情:", error);
       expect(state.error).toHaveBeenCalledWith("下载失败，详细信息请查看控制台");
     });
+    expect(state.confirm).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
 });
