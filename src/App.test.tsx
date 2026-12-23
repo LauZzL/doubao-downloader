@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   info: vi.fn(),
   download: vi.fn(),
   sourceUrl: vi.fn(),
+  error: vi.fn(),
   warning: vi.fn(),
   useRealSettings: false,
 }));
@@ -54,7 +55,7 @@ vi.mock("@douyinfe/semi-ui-19", () => ({
   Button: () => null,
   Typography: Object.assign(() => null, { Text: () => null }),
   Notification: { config: vi.fn(), error: vi.fn(), info: state.info },
-  Toast: { success: vi.fn(), error: vi.fn(), warning: state.warning },
+  Toast: { success: vi.fn(), error: state.error, warning: state.warning },
 }));
 
 function capture(id: string) {
@@ -72,6 +73,7 @@ beforeEach(async () => {
   state.info.mockClear();
   state.download.mockClear();
   state.sourceUrl.mockReset();
+  state.error.mockClear();
   state.warning.mockClear();
   state.useRealSettings = false;
 });
@@ -105,6 +107,38 @@ describe("redownloading an individual media item", () => {
       expect.objectContaining({ onSave: expect.any(Function) }),
     ));
     expect(state.warning).not.toHaveBeenCalledWith("没有可下载的内容");
+  });
+
+  it("logs full download errors to the console and keeps the toast concise", async () => {
+    const error = new Error(
+      "下载失败: 403 Forbidden\n响应内容: CDN rejected the request",
+    );
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.sourceUrl.mockResolvedValue("https://example.test/video.mp4");
+    state.download.mockRejectedValue(error);
+
+    render(<App />);
+    act(() => state.capture?.([{
+      source: "conversation",
+      index_in_conv: 1,
+      bot_reply_message_id: "node",
+      tts_content: "video",
+      conversation_id: "conversation",
+      message_id: "message",
+      create_time: 1,
+      creation: {
+        creation_type: "image",
+        image: { image_ori_raw: { url: "https://example.test/cover.jpg" }, key: "video", gen_params: "" },
+      },
+    }]));
+
+    fireEvent.click(screen.getByRole("button", { name: "单条重新下载" }));
+
+    await waitFor(() => {
+      expect(consoleError).toHaveBeenCalledWith("下载失败详情:", error);
+      expect(state.error).toHaveBeenCalledWith("下载失败，详细信息请查看控制台");
+    });
+    consoleError.mockRestore();
   });
 });
 

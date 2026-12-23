@@ -317,29 +317,38 @@ function App() {
           ] as const),
       );
 
-      download(downloadImages, {
-        concurrency: setting.find(
-          (item) => item.key === "download_concurrency",
-        )?.value || 5,
-        onSave(downloadedImages) {
-          if (downloadedImages.length === downloadImages.length) {
-            Toast.success("下载完成");
-          } else {
-            Toast.warning(
-              `下载完成，成功 ${downloadedImages.length}/${downloadImages.length} 个`,
-            );
-          }
-          db.downloaded.bulkAdd([
-            ...downloadedImages.map((item) => ({ url: item.url })),
-            ...downloadedImages
-              .map((item) => videoThumbnailUrlsByKey.get(item.key))
-              .filter((url): url is string => Boolean(url))
-              .map((url) => ({ url })),
-          ]);
-        },
-        onError(url, error) {
-          Toast.error(`下载失败 ${url}: ${error.message}`);
-        },
+      const downloadPromise = Promise.resolve(
+        download(downloadImages, {
+          concurrency: setting.find(
+            (item) => item.key === "download_concurrency",
+          )?.value || 5,
+          onSave(downloadedImages) {
+            if (downloadedImages.length === downloadImages.length) {
+              Toast.success("下载完成");
+            } else {
+              Toast.warning(
+                `下载完成，成功 ${downloadedImages.length}/${downloadImages.length} 个`,
+              );
+            }
+            db.downloaded.bulkAdd([
+              ...downloadedImages.map((item) => ({ url: item.url })),
+              ...downloadedImages
+                .map((item) => videoThumbnailUrlsByKey.get(item.key))
+                .filter((url): url is string => Boolean(url))
+                .map((url) => ({ url })),
+            ]);
+          },
+          onError(url, error) {
+            console.error("下载失败详情:", { url, error });
+            Toast.error("下载失败，详细信息请查看控制台");
+          },
+        }),
+      );
+      void downloadPromise.catch((error: unknown) => {
+        if (error instanceof Error && error.name !== "AbortError") {
+          console.error("下载失败详情:", error);
+          Toast.error("下载失败，详细信息请查看控制台");
+        }
       });
     },
     [download, isDownloading, setting],

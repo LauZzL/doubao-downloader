@@ -38,13 +38,20 @@ export function useDownload() {
         const response = await fetch(url, {
           method: "GET",
           mode: "cors",
-          cache: "no-store",
         });
 
         if (!response.ok) {
-          throw new Error(
+          const responseBody = (await response.text()).trim();
+          const traceId = response.headers.get("x-tt-logid");
+          const details = [
             `下载失败: ${response.status} ${response.statusText}`,
-          );
+            traceId ? `CDN trace ID: ${traceId}` : "",
+            responseBody
+              ? `响应内容: ${responseBody.slice(0, 2000)}`
+              : "",
+          ].filter(Boolean);
+
+          throw new Error(details.join("\n"));
         }
 
         return response;
@@ -52,7 +59,6 @@ export function useDownload() {
         if (error.name === "AbortError") {
           throw new Error("下载已取消");
         }
-        console.error(`下载图片 ${url} 失败:`, error);
         throw error;
       }
     },
@@ -110,7 +116,6 @@ export function useDownload() {
                 downloadedImages.push(downloadImage);
               } catch (error: any) {
                 if (error.name !== "AbortError") {
-                  console.error(`下载图片 ${url} 失败:`, error);
                   onError(url, error as Error);
                 }
               } finally {
@@ -146,7 +151,6 @@ export function useDownload() {
 
         await writer.close();
       } catch (error) {
-        console.error("读取zip失败:", error);
         await writer.abort();
         throw error;
       }
@@ -191,19 +195,12 @@ export function useDownload() {
         if (downloadImageList.length === 1) {
           const downloadImage = downloadImageList[0];
           const url = downloadImage.url;
-          try {
-            const response = await getImageResponse(url);
-            const blob = await response.blob();
-            const fileName = downloadImage.filename || getFileNameFromUrl(url);
-            saveAs(blob, fileName);
-            handleProgress(1, 1);
-            options.onSave?.([downloadImage]);
-          } catch (error: any) {
-            if (error.name !== "AbortError") {
-              onError(url, error as Error);
-              throw error;
-            }
-          }
+          const response = await getImageResponse(url);
+          const blob = await response.blob();
+          const fileName = downloadImage.filename || getFileNameFromUrl(url);
+          saveAs(blob, fileName);
+          handleProgress(1, 1);
+          options.onSave?.([downloadImage]);
         } else {
           // 多张图片打包下载
           const downloadedImages = await createZipStream(
@@ -219,9 +216,9 @@ export function useDownload() {
         }
       } catch (error: any) {
         if (error.name !== "AbortError") {
-          console.error("下载失败:", error);
           setError(error as Error);
         }
+        throw error;
       } finally {
         setIsDownloading(false);
       }
