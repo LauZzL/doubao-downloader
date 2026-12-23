@@ -25,20 +25,21 @@ const video = (source?: ConvMessage["source"]): ConvMessage => ({
 });
 
 describe("video download URL lookup", () => {
-  it("uses the video parser for aispace videos with a vid", async () => {
-    mocks.getVideoUrl.mockResolvedValue("https://example.test/aispace.mp4");
+  it("uses the node ID lookup first for videos with a vid", async () => {
+    mocks.getSourceUrlByNodeId.mockResolvedValue("https://example.test/node.mp4");
 
-    await expect(getSourceDownloadUrl(video("aispace"))).resolves.toBe("https://example.test/aispace.mp4");
-    expect(mocks.getVideoUrl).toHaveBeenCalledWith("video-vid");
-    expect(mocks.getSourceUrlByNodeId).not.toHaveBeenCalled();
+    await expect(getSourceDownloadUrl(video("aispace"))).resolves.toBe("https://example.test/node.mp4");
+    expect(mocks.getSourceUrlByNodeId).toHaveBeenCalledWith("node-id");
+    expect(mocks.getVideoUrl).not.toHaveBeenCalled();
   });
 
-  it("keeps using vid lookup for conversation videos", async () => {
+  it("falls back to the video parser when node ID lookup fails", async () => {
+    mocks.getSourceUrlByNodeId.mockRejectedValue(new Error("node lookup failed"));
     mocks.getVideoUrl.mockResolvedValue("https://example.test/conversation.mp4");
 
     await expect(getSourceDownloadUrl(video("conversation"))).resolves.toBe("https://example.test/conversation.mp4");
+    expect(mocks.getSourceUrlByNodeId).toHaveBeenCalledWith("node-id");
     expect(mocks.getVideoUrl).toHaveBeenCalledWith("video-vid");
-    expect(mocks.getSourceUrlByNodeId).not.toHaveBeenCalled();
   });
 
   it("uses the aispace node ID for aispace images", async () => {
@@ -49,13 +50,22 @@ describe("video download URL lookup", () => {
     expect(mocks.getSourceUrlByNodeId).toHaveBeenCalledWith("node-id");
   });
 
-  it("falls back to the aispace node lookup when a video has no vid", async () => {
+  it("uses the node ID lookup for a video without a vid", async () => {
     mocks.getSourceUrlByNodeId.mockResolvedValue("https://example.test/aispace.mp4");
     const conv = video("aispace");
     conv.creation.vid = undefined;
 
     await expect(getSourceDownloadUrl(conv)).resolves.toBe("https://example.test/aispace.mp4");
     expect(mocks.getSourceUrlByNodeId).toHaveBeenCalledWith("node-id");
+    expect(mocks.getVideoUrl).not.toHaveBeenCalled();
+  });
+
+  it("preserves the node lookup error when a video has no vid", async () => {
+    mocks.getSourceUrlByNodeId.mockRejectedValue(new Error("node lookup failed"));
+    const conv = video("aispace");
+    conv.creation.vid = undefined;
+
+    await expect(getSourceDownloadUrl(conv)).rejects.toThrow("node lookup failed");
     expect(mocks.getVideoUrl).not.toHaveBeenCalled();
   });
 });
